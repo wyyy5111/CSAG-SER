@@ -1,0 +1,128 @@
+# protocol.yaml -- fixed protocol: splits, labels, budgets, training rules, stability objective.
+
+tasks:
+  emodb:
+    dataset_id: emodb
+    n_classes: 7
+    class_order: [anger, boredom, disgust, fear, happy, neutral, sad]
+    # label source verified against local class-subdirectory names AND public metadata
+    # (EmoBox data/emodb/emodb.jsonl); letter->class map below.
+    label_letter_map: {W: anger, L: boredom, E: disgust, A: fear, F: happy, T: sad, N: neutral}
+    # local class-subdirectory names -> canonical labels (dirs use 'happiness'/'sadness')
+    class_dir_map: {anger: anger, boredom: boredom, disgust: disgust, fear: fear,
+                    happiness: happy, neutral: neutral, sadness: sad}
+    split:
+      train: ['03', '08', '09', '10', '11', '13']
+      val:   ['12', '14']
+      test:  ['15', '16']
+    speaker_source: filename_prefix
+  casia:
+    dataset_id: casia
+    n_classes: 6
+    class_order: [anger, fear, happy, neutral, sad, surprise]
+    # local layout: CASIA/<class_dir>/<num>.wav with num in 201..400
+    # speaker identity NOT encoded in filename; resolved by exact-duration 1:1 pairing
+    # against public EmoBox metadata (data/casia/casia.jsonl), 1200/1200 exact matches.
+    class_dir_map: {angry: anger, fear: fear, happy: happy, neutral: neutral, sad: sad, surprise: surprise}
+    speaker_blocks:
+      - {local_num_range: [201, 250], alias: spk_01}
+      - {local_num_range: [251, 300], alias: spk_02}
+      - {local_num_range: [301, 350], alias: spk_03}
+      - {local_num_range: [351, 400], alias: spk_04}
+    # gender NOT available in reliable metadata -> documented fallback protocol:
+    # stable order by original ID (201,251,301,351); first two -> Train, third -> Val, fourth -> Test.
+    # The M1/F1/M2/F2 gender structure of the original design is NOT claimed.
+    split_protocol: stable_order_fallback_no_gender_claim
+    split:
+      train: [spk_01, spk_02]
+      val:   [spk_03]
+      test:  [spk_04]
+
+seeds: [13, 37, 73]
+
+budgets:
+  formal_classifier_runs: 30          # EMO 12 + CASIA 12 + EMO ablations 6
+  concept_predictor_jobs: 2           # 1 per task
+  scalar_ridge_solves_per_job: 20     # one per concept
+  scalar_ridge_solves_total: 40
+  develop_configs: 6                  # D1..D6, EMO seed13 only
+  casia_swap_extra_runs: 0            # default OFF
+  fallback_extension: {classifier_jobs: 36, predictor_jobs: 2}   # only if develop reuse illegal
+
+training:
+  optimizer: AdamW
+  lr: 0.003
+  weight_decay: 0.0001
+  grad_clip: 5.0
+  max_epochs: 250
+  batch: full_train_one_grad_step_per_epoch
+  early_stop_after_epoch: 80
+  early_stop_patience: 30
+  select_by: [val_uar, val_macro_f1, earlier_epoch]
+  seed: {13: 13, 37: 37, 73: 73}
+
+loss:
+  ce: balanced            # classes equal weight, mean within class
+  lambda_stab: 0.05
+  lambda_gate: 0.02
+  stab_ramp: {start_epoch: 11, end_epoch: 30, from: 0.0}   # linear to lambda_stab at epoch 30
+
+gate:
+  groups: 5
+  sum_constraint: 3.0
+  bounds: [0.0, 1.0]
+  projection: capped_simplex
+  hard_select_epoch: 40
+  tie_break_order: [G1, G2, G3, G4, G5]
+  keep: 3
+  reset_optimizer_after_hardening: true
+  min_epochs_after_hardening: 40
+
+stability:
+  cell_min_utterances: 3     # speaker x class cell needs >=3 original utterances
+  epsilon: 1.0e-6
+  valid_class_pairs_only: true
+
+head:
+  per_group_in_dim: 8        # [Q(c_g) (4), m_g (4)]
+  hidden: 16
+  activation: gelu
+  dropout: 0.05
+  reference_x0: train_median_concept_and_train_mode_mask
+  u_scale: 2.0
+  zero_contribution_if_group_all_missing: true
+  no_free_deep_residual_bypass: true
+
+paths:
+  direct: measured_concepts
+  predicted: concept_predictor_output
+  selection_gate:
+    overall_std_mae_max: 0.50
+    per_group_std_mae_max: 0.75
+    min_relative_improvement_over_train_median: 0.10
+    emo_full_val_drop_max_pp: 2.0          # UAR and macro-F1 each
+    concept_substitution_change_frac_max: 0.10
+
+controls:
+  g0:   {gates: all_one, stability: off, sparse: off}
+  fus:  {input: [phi_256, concepts_20, mask_20], hidden: 64, dropout: 0.10}
+  fs:   {shap_background: train_only_max_64_class_balanced, permutation_reps: 10,
+         rank_norm: [0, 1], redundancy_weight: 0.2, select: 3, mlp: [24, 64], dropout: 0.10}
+
+sensitivity:
+  train_median_substitution: true
+  structural_removal: true
+  prediction_transfer: true
+  concept_swap_measured: true
+
+bootstrap:
+  n: 2000
+  seed: 20261006
+  stratify: speaker_x_class
+  paired_parent: true
+  interval_condition: existing_test_speakers_only
+
+metrics:
+  primary: [uar, macro_f1]
+  bootstrap_metrics: [uar, macro_f1]
+  per_seed_and_mean_sd_ddof1: true

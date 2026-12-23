@@ -1,0 +1,80 @@
+# concepts.yaml -- the 20 operational acoustic reference quantities in 5 groups of 4.
+# All quantities are operational acoustic reference measurements, NOT error-free
+# physiological ground truth.
+
+groups:
+  G1: {name: f0_contour,        items: [f0_semitone_median, f0_semitone_iqr, f0_semitone_p90_p10, f0_semitone_absdiff_median]}
+  G2: {name: amplitude_dynamics, items: [rms_dbfs_mean, rms_dbfs_std, rms_dbfs_p90_p10, rms_absdiff_median]}
+  G3: {name: spectral_distribution, items: [spec_centroid_mean, spec_centroid_std, spec_rolloff85_mean, spec_low_high_logratio_mean]}
+  G4: {name: periodicity_voicequality, items: [hnr_median, hnr_iqr, spec_flatness_mean, spec_flatness_std]}
+  G5: {name: rhythm_phonation,  items: [active_frame_ratio, voiced_over_active_ratio, voiced_segment_dur_median, voiced_segments_per_sec]}
+
+group_order: [G1, G2, G3, G4, G5]
+
+# ---- fixed measurement rules (deterministic, no per-speaker fitting) ----
+measurement:
+  sample_rate: 16000
+  mono: true
+  gain_normalization: none          # keep original amplitude
+  frame_len_s: 0.025
+  frame_hop_s: 0.010
+  window: hann
+  active_threshold: "max(-60.0, p95_frame_rms_dbfs - 35.0)"   # per-recording, fixed formula
+  f0:
+    method: praat_autocorrelation   # parselmouth (Praat) Sound.to_pitch_ac
+    floor_hz: 50.0
+    ceiling_hz: 600.0
+    time_step_s: 0.010
+    window_length_s: null           # null -> parselmouth default (3/floor = 0.06 s)
+    max_candidates: 15
+    very_accurate: false
+    silence_threshold: 0.03
+    voicing_threshold: 0.45
+    octave_cost: 0.01
+    octave_jump_cost: 0.35
+    voiced_unvoiced_cost: 0.14
+    semitone_ref_hz: 1.0            # st = 12*log2(F0 / 1 Hz)
+    min_valid_frames: 5
+    diffs_across_unvoiced: forbidden
+  hnr:
+    method: praat_autocorrelation
+    praat_command: "To Harmonicity (ac)"
+    params: {time_step_s: 0.010, pitch_floor_hz: 50.0, silence_threshold: 0.1, periods_per_window: 4.5}
+    min_valid_frames: 10
+    # NOTE: periods-per-second cutoff is a parameter of Praat's *cc* variant only;
+    # the *ac* variant has four parameters, so no cutoff is set.
+    valid_definition: finite_frames_above_-200dB_saturation_floor
+    # Praat saturates harmonicity at -200 dB when no periodicity is detectable (r~1e-20);
+    # those frames are clipping markers, excluded from statistics and counted instead.
+  spectral:
+    fft_n: 1024
+    low_band_hz: [0, 1000]
+    high_band_hz: [1000, 8000]
+
+# ---- standardization (Train-fit only) ----
+standardization:
+  center: median_of_valid_train_values
+  scale: std_of_valid_train_values
+  constant_scale_eps: 1.0e-12
+  missing_fill_value: 0.0           # after standardization; mask retained
+
+# ---- quantization used identically by direct and predicted paths ----
+quantization:
+  step: 0.25
+  clip: 4.0
+
+# ---- concept predictor ----
+predictor:
+  ridge_lambda_per_sample: 0.01     # lambda_j = 0.01 * sum_i m_ij  (intercept unpenalized)
+  min_valid_train_samples: 20       # target concept needs >=20 valid Train samples to be fitted
+  pca_max_dim: 128
+  branch_dim: 256                   # 2 branches x <=128
+  seed: 0                           # deterministic closed-form; no seed dependence
+
+# ---- vocabulary guard (wording constraints used by reports) ----
+forbidden_claims:
+  - clinical
+  - diagnostic
+  - physiological_truth
+  - causal_emotion
+  - disease

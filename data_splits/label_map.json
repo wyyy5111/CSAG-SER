@@ -1,0 +1,46 @@
+{
+  "emodb": {
+    "class_order": [
+      "anger",
+      "boredom",
+      "disgust",
+      "fear",
+      "happy",
+      "neutral",
+      "sad"
+    ],
+    "index": {
+      "anger": 0,
+      "boredom": 1,
+      "disgust": 2,
+      "fear": 3,
+      "happy": 4,
+      "neutral": 5,
+      "sad": 6
+    },
+    "n_classes": 7,
+    "missing_from_data": [],
+    "unexpected_labels": []
+  },
+  "casia": {
+    "class_order": [
+      "anger",
+      "fear",
+      "happy",
+      "neutral",
+      "sad",
+      "surprise"
+    ],
+    "index": {
+      "anger": 0,
+      "fear": 1,
+      "happy": 2,
+      "neutral": 3,
+      "sad": 4,
+      "surprise": 5
+    },
+    "n_classes": 6,
+    "missing_from_data": [],
+    "unexpected_labels": []
+  }
+}
